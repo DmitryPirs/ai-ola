@@ -29,6 +29,19 @@ services:
       - redis_data:/data
     restart: unless-stopped
 
+  keycloak:
+    image: quay.io/keycloak/keycloak:latest
+    container_name: infra-keycloak
+    command: start-dev
+    ports:
+      - "8080:8080"
+    security_opt:
+      - "seccomp=unconfined"
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD}
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   qdrant_storage:
