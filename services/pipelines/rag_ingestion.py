@@ -1,3 +1,4 @@
+import httpx
 from pathlib import Path
 import uuid
 
@@ -174,14 +175,66 @@ def rag_search_pipeline(query: str = "What integrations does Qdrant have?"):
     search(query)
 
 
-if __name__ == "__main__":
-    # Запуск ingestion-пайплайна (загрузка документов в Qdrant).
-    rag_ingestion_pipeline()
+@step(enable_cache=False)
+def generate_answer(query: str, top_k: int = 5) -> dict:
+    """Ищет чанки в Qdrant и генерирует ответ через Ollama."""
+    client = QdrantClient(url="http://localhost:6333")
+    results = client.query_points(
+        collection_name=COLLECTION,
+        query=models.Document(text=f"query: {query}", model=MODEL_NAME),
+        limit=top_k,
+    )
+    chunks = [
+        {"text": p.payload["text"], "source": p.payload["source"], "score": p.score}
+        for p in results.points
+    ]
 
-    # Запуск поиска для проверки.
-    results = search("What integrations does Qdrant have?")
-    for r in results:
-        print(f"[{r['score']:.3f}] {r['source']} :: {r['text'][:120]}...")
+    context = "\n\n---\n\n".join(f"[{c['source']}] {c['text']}" for c in chunks)
+
+    prompt = f"""Answer the question based ONLY on the following context.
+                If the answer is not in the context, say "I don't know".
+                Context:
+                {context}
+
+                Question: {query}
+
+                Answer:"""
+
+    response = httpx.post(
+        "http://localhost:11434/api/generate",
+        json={"model": "qwen2.5:3b", "prompt": prompt, "stream": False},
+        timeout=300,
+    )
+    answer = response.json()["response"]
+    print("ANSWER:", answer)
+    return {"answer": answer, "sources": chunks}
+
+
+@pipeline
+def rag_answer_pipeline(query: str = "какая надбавка за выслугу лет?", top_k: int = 5):
+    generate_answer(query, top_k)
+
+
+# if __name__ == "__main__":
+#     # Запуск ingestion-пайплайна (загрузка документов в Qdrant).
+#     rag_ingestion_pipeline()
+
+#     # Запуск поиска для проверки.
+#     results = search("What integrations does Qdrant have?")
+#     for r in results:
+#         print(f"[{r['score']:.3f}] {r['source']} :: {r['text'][:120]}...")
+
+
+if __name__ == "__main__":
+    rag_answer_pipeline()
+
+# if __name__ == "__main__":
+#     result = generate_answer("What integrations does Qdrant have?")
+#     print("ANSWER:", result["answer"])
+#     print("\nSOURCES:")
+#     for s in result["sources"]:
+#         print(f"  [{s['score']:.3f}] {s['source']}")
+# ------------
 # from pathlib import Path
 # import uuid  # ← добавьте этот импорт в начало файла
 # from zenml import step, pipeline
